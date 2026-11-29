@@ -31,7 +31,13 @@
     return out;
   }
 
+  async function expireWaiting() {
+    return C.rpc("pvp_waiting_expire_all", {});
+  }
+
   async function list(mode) {
+    // 先让服务端清理超过 20 分钟仍未开始的对局，避免大厅继续显示
+    await expireWaiting();
     const r = await C.selectRows("pvp_matches", function (q) {
       let out = q.in("status", ["waiting", "playing"])
         .order("created_at", { ascending: false })
@@ -43,15 +49,35 @@
   }
 
   async function get(id) {
-    const r = await C.selectRows("pvp_matches", function (q) { return q.eq("id", id).limit(1); });
-    if (!r.ok) return r;
-    return r.data && r.data[0] ? { ok: true, match: r.data[0] } : { ok: false, error: "对局不存在" };
+    const r = await C.rpc("pvp_match_get", { p_match: id });
+    if (r.ok && r.match) return { ok: true, match: r.match, serverNow: r.server_now || null };
+    if (r.ok && r.match === null) return { ok: false, error: "对局不存在" };
+    // 旧库尚未执行 waiting 迁移时回退到只读查询
+    const fallback = await C.selectRows("pvp_matches", function (q) { return q.eq("id", id).limit(1); });
+    if (!fallback.ok) return fallback;
+    return fallback.data && fallback.data[0]
+      ? { ok: true, match: fallback.data[0], serverNow: fallback.data[0].server_now || null }
+      : { ok: false, error: "对局不存在" };
   }
 
   async function create(name, mode) {
     const r = await C.rpc("pvp_match_create", { p_name: name, p_mode: mode });
     if (!r.ok) return r;
-    return { ok: true, match: r.match || clean(r) };
+    const match = r.match || clean(r);
+    return { ok: true, match: match, serverNow: match.server_now || r.server_now || null };
+  }
+
+  async function leave(matchId) {
+    const r = await C.rpc("pvp_match_leave", { p_match: matchId });
+    if (!r.ok) return r;
+    return {
+      ok: true,
+      left: !!r.left,
+      cancelled: !!r.cancelled,
+      reason: r.reason || "",
+      match: r.match || null,
+      serverNow: r.server_now || null
+    };
   }
 
   async function invite(matchId, to, kind, team, role) {
@@ -186,6 +212,14 @@
       bans: old.bans || { A: null, B: null },
       teamRooms: rooms,
       createdAt: Date.parse(server.created_at) || old.createdAt || Date.now(),
+      waitDeadline: server.wait_deadline
+        ? Date.parse(server.wait_deadline)
+        : (old.waitDeadline || (Date.parse(server.created_at) ? Date.parse(server.created_at) + 20 * 60 * 1000 : null)),
+      serverNow: server.server_now || old.serverNow || null,
+      serverOffset: server.server_now
+        ? (Date.parse(server.server_now) - Date.now())
+        : (old.serverOffset || 0),
+      cancelledReason: pub.reason || old.cancelledReason || "",
       deadline: server.deadline ? Date.parse(server.deadline) : null,
       engineId: server.engine_id || old.engineId || "",
       engine: old.engine || null,
@@ -198,9 +232,11 @@
   global.SDJPvpAuthority = {
     available: available,
     resetAvailability: resetAvailability,
+    expireWaiting: expireWaiting,
     list: list,
     get: get,
     create: create,
+    leave: leave,
     invite: invite,
     respond: respond,
     start: start,

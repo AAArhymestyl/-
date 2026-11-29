@@ -34,6 +34,8 @@
 .tp-btn:hover { border-color: #d21f2a; background: #241014; }
 .tp-btn.primary { background: linear-gradient(180deg, #a30b14, #3a0508); border-color: #e04a50; color: #fff; font-weight: 600; }
 .tp-btn.ghost { background: transparent; color: #9a958e; }
+.tp-btn.danger { background: rgba(120, 12, 18, .25); border-color: #b4232b; color: #ffb3b3; }
+.tp-btn.danger:hover { background: rgba(160, 16, 22, .45); color: #fff; }
 .tp-btn:disabled { opacity: .4; cursor: not-allowed; filter: grayscale(.5); }
 .tp-entries { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 26px 0; }
 .tp-entry {

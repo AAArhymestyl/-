@@ -302,7 +302,15 @@
 
   function renderWaiting() {
     const m = getMatch(view.matchId);
-    if (!m) { view = { name: "lobby", mode: view.mode, matchId: "" }; return renderLobby(); }
+    if (!m || m.status !== "waiting") {
+      if (m && m.status === "playing") {
+        view = { name: "pregame", mode: view.mode, matchId: m.id };
+        return renderPregame();
+      }
+      view = { name: "lobby", mode: view.mode, matchId: "" };
+      return renderLobby();
+    }
+    if (global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.track(m, ctx);
     const member = memberOf(m, ctx.username);
     const full = totalMembers(m) >= 4;
     const canInvite = !!member.team || ctx.role === "admin";
@@ -314,7 +322,9 @@
         }).join("") : '<div class="tp-empty">等待加入</div>') + "</div>";
     };
     page(head("对局等待 · " + m.name, MODE_LABEL[m.mode] + " · " + (PHASE_LABEL[m.phase] || m.phase), topInfoButtons()) +
-      '<div class="tp-tabs"><button class="tp-btn ghost" data-act="back-lobby">返回大厅</button><span class="tp-badge">' + totalMembers(m) + '/4</span></div>' +
+      '<div class="tp-tabs"><button class="tp-btn ghost" data-act="back-lobby">返回大厅</button>' +
+      '<button class="tp-btn danger" data-act="exit-match">退出当前对局</button>' +
+      '<span class="tp-badge">' + totalMembers(m) + '/4</span></div>' +
       '<div class="tp-teams">' + roster("A") + roster("B") + "</div>" +
       '<div class="tp-card"><div class="tp-section-title">邀请流程</div>' +
       '<div class="tp-steps">' +
@@ -470,6 +480,7 @@
             if (!m) return toast("创建失败：返回数据异常");
             publishMatch(m);
             view = { name: "waiting", mode: view.mode, matchId: m.id };
+            if (global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.track(m, ctx, true);
             modal.remove();
             renderWaiting();
             return;
@@ -482,10 +493,11 @@
             maxPlayers: 4, dice: { A: null, B: null }, first: null,
             loadouts: { A: null, B: null }, bans: { A: null, B: null },
             teamRooms: { A: TEAM.makeRoom(uid("room_"), "A"), B: TEAM.makeRoom(uid("room_"), "B") },
-            createdAt: Date.now(), deadline: null
+            createdAt: Date.now(), waitDeadline: Date.now() + 20 * 60 * 1000, deadline: null
           };
           publishMatch(m);
           view = { name: "waiting", mode: view.mode, matchId: m.id };
+          if (global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.track(m, ctx, true);
           modal.remove();
           renderWaiting();
         };
@@ -593,6 +605,7 @@
     const m = getMatch(id);
     if (!m) return false;
     view = { name: m.status === "playing" ? "pregame" : "waiting", mode: m.mode, matchId: m.id };
+    if (m.status === "waiting" && global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.track(m, ctx);
     render();
     return true;
   }
@@ -608,6 +621,7 @@
     if (m.authority === "cloud" && AUTH && authOn) {
       const r = await AUTH.start(m.id);
       if (!r.ok) return toast("开始失败：" + (r.error || "云端不可用"));
+      if (global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.clear();
       publishMatch(AUTH.toLocal(r.match, m));
       view.name = "pregame";
       renderPregame();
@@ -617,9 +631,54 @@
     m.phase = "dice";
     m.dice = { A: null, B: null };
     m.deadline = Date.now() + 3 * 60 * 1000;
+    if (global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.clear();
     publishMatch(m);
     view.name = "pregame";
     renderPregame();
+  }
+
+  async function leaveMatch() {
+    const m = getMatch(view.matchId);
+    if (!m) return toast("对局不存在");
+    if (m.status !== "waiting") return toast("对局已开始，无法退出");
+    if (m.authority === "cloud" && AUTH && authOn && typeof AUTH.leave === "function") {
+      const r = await AUTH.leave(m.id);
+      if (!r.ok) return toast("退出失败：" + (r.error || "云端不可用"));
+      if (global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.clear();
+      const data = loadLobby();
+      if (r.cancelled || !r.match) delete data.matches[m.id];
+      else {
+        const next = AUTH.toLocal(r.match, m);
+        if (next) data.matches[m.id] = next;
+      }
+      saveLobby(data);
+      toast(r.cancelled ? "已退出，对局已取消" : "已退出当前对局");
+      view = { name: "lobby", mode: m.mode, matchId: "" };
+      return renderLobby();
+    }
+    const data = loadLobby();
+    const current = data.matches[m.id];
+    if (!current) return toast("对局不存在");
+    if (current.creator && current.creator.username === ctx.username) {
+      delete data.matches[m.id];
+      saveLobby(data);
+      if (global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.clear();
+      toast("已退出，对局已取消");
+      view = { name: "lobby", mode: m.mode, matchId: "" };
+      return renderLobby();
+    }
+    ["A", "B"].forEach(function (team) {
+      current.teams[team] = (current.teams[team] || []).filter(function (p) { return p.username !== ctx.username; });
+    });
+    if (current.referee === ctx.username) current.referee = null;
+    const total = (current.teams.A || []).length + (current.teams.B || []).length;
+    current.phase = !current.referee ? "referee" : (total >= 4 && roleComplete(current.teams.A) && roleComplete(current.teams.B) ? "opponent" : "partner");
+    data.matches[m.id] = current;
+    saveLobby(data);
+    if (global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.clear();
+    toast("已退出当前对局");
+    view = { name: "lobby", mode: m.mode, matchId: "" };
+    renderLobby();
   }
 
   async function rollDice(team) {
@@ -906,6 +965,7 @@
       }
       if (act === "back-home") { view = { name: "home", mode: view.mode, matchId: "" }; return renderHome(); }
       if (act === "back-lobby") { view = { name: "lobby", mode: view.mode, matchId: "" }; return renderLobby(); }
+      if (act === "exit-match") return leaveMatch();
       if (act === "create") return openCreate();
       if (act === "open") {
         const m = getMatch(btn.dataset.id);

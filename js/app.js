@@ -57,6 +57,11 @@
     } else if (window.SDJPvpInvites) {
       window.SDJPvpInvites.stop();
     }
+    if (inviteSession && inviteSession.username && window.SDJPvpWaitingBar) {
+      window.SDJPvpWaitingBar.start(inviteSession);
+    } else if (window.SDJPvpWaitingBar) {
+      window.SDJPvpWaitingBar.stop();
+    }
     const path = getPath();
     const postMatch = path.match(/^\/forum\/post\/([^/]+)$/);
     let fn;
