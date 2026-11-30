@@ -65,6 +65,17 @@
       : "您加入的对局正在等待中...点击此处可回到对局页面";
   }
 
+  // 等待条自带对局快照：本地大厅被清理或云端暂不可用时，点击仍能恢复等待页
+  function ensureLobbySnapshot() {
+    if (!state || !state.match || state.match.id !== state.matchId) return false;
+    const data = readJSON(LOBBY_KEY, {});
+    const matches = data && data.matches && typeof data.matches === "object" ? data.matches : {};
+    if (matches[state.matchId]) return true;
+    matches[state.matchId] = state.match;
+    writeJSON(LOBBY_KEY, { matches: matches });
+    return true;
+  }
+
   function ensureBar() {
     if (!bar) {
       bar = document.createElement("div");
@@ -93,6 +104,7 @@
     const id = state.matchId;
     const T = global.SDJPvpTraining;
     const onTraining = location.hash.indexOf("#/training-pvp") === 0;
+    ensureLobbySnapshot();
     if (onTraining && T) {
       // 已在训练场：直接打开；本地大厅没有该对局时由 openMatchDeep 回退云端读取
       if (typeof T.openMatchDeep === "function") {
@@ -167,6 +179,7 @@
       serverOffset: serverNow
         ? (new Date(serverNow).getTime() - Date.now())
         : (Number(m.serverOffset) || 0),
+      match: m,
       updatedAt: Date.now()
     });
     ensureBar();
@@ -311,6 +324,7 @@
       isCreator: creator,
       waitDeadline: waitDeadline,
       serverOffset: Number(match.serverOffset) || 0,
+      match: match,
       updatedAt: Date.now()
     });
     ensureBar();

@@ -62,7 +62,7 @@ js/pvp/
 - `tests/pvp/authority-unit.mjs`：云端适配层单元测试（缓存、RPC 参数、解包、toLocal、订阅过滤、等待截止/取消原因）
 - `tests/pvp/authority-integration.mjs`：真实 Supabase 集成测试 41 项（创建、邀请、越权、满员、阶段顺序、数量校验、RLS 暗牌隔离、引擎、观战、结束、等待超时与主动退出）
 - `tests/pvp/simulation-report-unit.mjs`：模拟对战报告单元测试 14 项（官方卡池与 28 项云端覆盖、确定性、行动/被动/Buff/Debuff 状态、批量 20 局一致性、数据文件、HTML 结构、report.js 渲染、charts.js 语法）
-- `tests/run.html`：完整回归 316 项 + TP1–TP37 界面烟测（入口、权限、大厅、创建、裁判前置、配置云字段、邀请总线、裁判台接管、云端适配层、本地降级、观战页、邀请弹窗、等待条、超时销毁、返回/退出区分、旧对局恢复、等待条云端回退跳转）
+- `tests/run.html`：完整回归 317 项 + TP1–TP38 界面烟测（入口、权限、大厅、创建、裁判前置、配置云字段、邀请总线、裁判台接管、云端适配层、本地降级、观战页、邀请弹窗、等待条、超时销毁、返回/退出区分、旧对局恢复、等待条云端回退跳转、等待条快照兜底）
 
 运行方式：
 
@@ -87,5 +87,5 @@ node --use-system-ca --dns-result-order=ipv4first 02_开发工具/构建脚本/s
 - 正式对局引擎仍由裁判浏览器构建（`pvp_engine_data` 提供双方暗牌），构建后通过 `pvp_engine_publish` 回存。
 - 观战页订阅 `pvp_matches.public_state`，只显示血量、回合、状态、公开日志与已公开禁牌。
 - 等待倒计时以服务端 `server_now` 校正本地时钟偏移；页面刷新/路由跳转后从 `sdj_pvp_waiting_v1`、本地大厅或云端自动恢复，不依赖单页停留。
-- 等待条点击跳转：已在训练场内走 `SDJPvpTraining.openMatchDeep`；本地大厅没有该对局时自动回退云端 `pvp_match_get` 并写回本地大厅，跨页面则通过 `sdj_pvp_open_match_v1` + 路由跳转，训练场初始化同样走云端回退。
+- 等待条点击跳转：已在训练场内走 `SDJPvpTraining.openMatchDeep`；本地大厅没有该对局时自动回退云端 `pvp_match_get` 并写回本地大厅，跨页面则通过 `sdj_pvp_open_match_v1` + 路由跳转，训练场初始化同样走云端回退。等待条状态额外保存对局快照，本地与云端都取不到时可直接恢复等待页。
 - 队伍频道码是入场凭证，不要公开分享。
