@@ -27,6 +27,8 @@
   let cloudLobbyLink = null;
   let cloudMatchLink = null;
   let cloudRefreshTimer = null;
+  let boundEl = null;
+  let boundHandler = null;
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -120,6 +122,11 @@
     if (cloudLobbyLink) { try { cloudLobbyLink.close(); } catch (e) {} cloudLobbyLink = null; }
     if (cloudMatchLink) { try { cloudMatchLink.close(); } catch (e) {} cloudMatchLink = null; }
     if (cloudRefreshTimer) { clearTimeout(cloudRefreshTimer); cloudRefreshTimer = null; }
+    if (boundEl && boundHandler) {
+      try { boundEl.removeEventListener("click", boundHandler); } catch (e) { /* ignore */ }
+    }
+    boundEl = null;
+    boundHandler = null;
     rootEl = null;
   }
 
@@ -229,8 +236,12 @@
     }
     if (!timer) timer = setInterval(tick, 1000);
     const pending = takePendingMatch();
-    if (pending && openMatch(pending.id)) {
-      /* 从邀请弹窗跳转过来，直接进入对应对局 */
+    if (pending) {
+      // 从邀请/等待条跳转过来：本地大厅可能没有该对局，需要回退到云端读取
+      page('<div class="tp-page"><div class="tp-empty">正在打开对局…</div></div>');
+      openMatchDeep(pending.id).then(function (ok) {
+        if (!ok) renderHome();
+      });
     } else {
       renderHome();
     }
@@ -610,6 +621,36 @@
     return true;
   }
 
+  // 等待条/邀请跳转入口：本地大厅没有时从云端补拉，避免点击悬浮条无反应
+  async function openMatchDeep(id) {
+    if (!id) return false;
+    if (openMatch(id)) return true;
+    if (!AUTH || typeof AUTH.get !== "function") return false;
+    let cloudOn = false;
+    try { cloudOn = await AUTH.available(); } catch (e) { cloudOn = false; }
+    if (!cloudOn) return false;
+    let r = null;
+    try { r = await AUTH.get(id); } catch (e) { r = null; }
+    if (!r || !r.ok || !r.match) return false;
+    const m = AUTH.toLocal ? AUTH.toLocal(r.match, getMatch(id)) : r.match;
+    if (!m) return false;
+    mergeMatch(m);
+    if (m.status === "waiting") {
+      if (global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.track(m, ctx);
+      return openMatch(id);
+    }
+    if (m.status === "playing") {
+      if (global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.clear();
+      return openMatch(id);
+    }
+    // 对局已销毁/结束：收起等待条并回到大厅，避免停在空白页
+    if (global.SDJPvpWaitingBar) global.SDJPvpWaitingBar.clear();
+    toast(m.cancelledReason === "waiting_timeout" ? "该对局超20分钟未开始，已自动销毁" : "该对局已结束");
+    view = { name: "lobby", mode: m.mode || view.mode, matchId: "" };
+    renderLobby();
+    return true;
+  }
+
   /* ---------------- 前置阶段 ---------------- */
   async function startMatch() {
     const m = getMatch(view.matchId);
@@ -948,7 +989,11 @@
 
   function bind() {
     if (!rootEl) return;
-    rootEl.addEventListener("click", function (e) {
+    // 同一 #app 根节点跨路由复用，重复 bind 会导致一次点击触发多次动作
+    if (boundEl && boundHandler) {
+      try { boundEl.removeEventListener("click", boundHandler); } catch (e) { /* ignore */ }
+    }
+    boundHandler = function (e) {
       const btn = e.target.closest("[data-act]");
       if (!btn) return;
       const act = btn.dataset.act;
@@ -988,7 +1033,9 @@
         try { sessionStorage.setItem("sdj_pvp_team_room", btn.dataset.room || ""); } catch (err) { /* ignore */ }
         return openRefereeConsole();
       }
-    });
+    };
+    boundEl = rootEl;
+    boundEl.addEventListener("click", boundHandler);
   }
 
   global.SDJPvpTraining = {
@@ -997,6 +1044,7 @@
       bind();
     },
     openMatch: openMatch,
+    openMatchDeep: openMatchDeep,
     destroy: destroy
   };
 })(window);

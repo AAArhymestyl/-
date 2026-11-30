@@ -90,16 +90,21 @@
   }
   function openMatch() {
     if (!state) return;
-    if (location.hash.indexOf("#/training-pvp") === 0 && global.SDJPvpTraining && global.SDJPvpTraining.openMatch) {
-      if (global.SDJPvpTraining.openMatch(state.matchId)) return;
+    const id = state.matchId;
+    const T = global.SDJPvpTraining;
+    const onTraining = location.hash.indexOf("#/training-pvp") === 0;
+    if (onTraining && T) {
+      // 已在训练场：直接打开；本地大厅没有该对局时由 openMatchDeep 回退云端读取
+      if (typeof T.openMatchDeep === "function") {
+        T.openMatchDeep(id);
+      } else if (typeof T.openMatch === "function") {
+        T.openMatch(id);
+      }
+      return;
     }
-    writeJSON("sdj_pvp_open_match_v1", { id: state.matchId, at: Date.now() });
-    if (location.hash === "#/training-pvp") {
-      // 已在训练场但不在等待页时，交给训练场模块直接打开
-      if (global.SDJPvpTraining && global.SDJPvpTraining.openMatch) global.SDJPvpTraining.openMatch(state.matchId);
-    } else {
-      location.hash = "#/training-pvp";
-    }
+    // 其他页面：交给路由跳转，训练场初始化时消费 sdj_pvp_open_match_v1
+    writeJSON("sdj_pvp_open_match_v1", { id: id, at: Date.now() });
+    location.hash = "#/training-pvp";
   }
 
   function markNotified(matchId) {
@@ -376,7 +381,16 @@
               return (server.teams && server.teams[team] || []).some(function (p) { return p.username === name; });
             });
           });
-          if (hit) track(AUTH.toLocal ? AUTH.toLocal(hit, null) : hit, session);
+          if (hit) {
+            const m = AUTH.toLocal ? AUTH.toLocal(hit, matches[hit.id] || null) : hit;
+            if (!m) return;
+            // 把云端恢复出的对局写回本地大厅，保证点击等待条能直接在训练场打开
+            const lobby = readJSON(LOBBY_KEY, {});
+            lobby.matches = lobby.matches && typeof lobby.matches === "object" ? lobby.matches : {};
+            lobby.matches[m.id] = m;
+            writeJSON(LOBBY_KEY, lobby);
+            track(m, session);
+          }
         });
       }).catch(function () { recovering = false; });
     } else {
