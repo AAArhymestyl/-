@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 // 静态 import 必须写字面量：发布时与 app.js 的 ASSET_V、index.html 的 ?v= 同步递增
-import { SEED_LOCATIONS, AREA_LABELS } from "./locations.js?v=62";
+import { SEED_LOCATIONS, AREA_LABELS } from "./locations.js?v=76";
 
 const MAP_STORE_KEY = "sdj_map_data_v2";
 
@@ -31,6 +31,14 @@ const isMissionOpen = (m) => {
   const endsAt = m.deadline && m.deadline.endsAt;
   if (endsAt && endsAt < Date.now()) return false;
   return true;
+};
+
+// 区域底色：A 区蓝、B 区红，仅用于区分标签底色，其余样式保持不变
+const districtClass = (district) => {
+  const d = String(district || "");
+  if (d.startsWith("A")) return " district-a";
+  if (d.startsWith("B")) return " district-b";
+  return "";
 };
 
 /* 三块大陆：一块已探索（A / B 区所在地），两块未探索 */
@@ -507,7 +515,7 @@ export class GlobeMapEngine {
   addLabel(data) {
     const esc = escHtml;
     const div = document.createElement("div");
-    div.className = `map-label label-l${data.level}`;
+    div.className = `map-label label-l${data.level}${districtClass(data.district)}`;
     div.innerHTML = `
       <div class="label-text">${esc(data.name)}${data.district ? `<span class="label-district">${esc(data.district)}</span>` : ""}</div>
       <div class="label-line"></div>
@@ -690,7 +698,7 @@ export class GlobeMapEngine {
       this._tempMarker = null;
     }
     const div = document.createElement("div");
-    div.className = "map-label label-l3 temp-marker";
+    div.className = `map-label label-l3 temp-marker${districtClass(loc.district)}`;
     div.innerHTML = `
       <div class="label-text">${esc(loc.name || "帖子标记")}<span class="label-district">帖子位置</span></div>
       <div class="label-line"></div>

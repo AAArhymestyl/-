@@ -1278,6 +1278,12 @@ select.input-line { color: var(--fg-dim); }
   background: rgba(8, 14, 16, 0.86);
 }
 .map-label:hover .label-text { background: rgba(200, 163, 87, 0.12); border-color: var(--line-strong); transform: translateY(-1px); }
+/* 区域底色：A 区淡蓝、B 区淡红，只改底色，尺寸 / 描边 / 文字全部沿用原样式 */
+.map-label.district-a .label-text { background: rgba(24, 54, 84, 0.88); }
+.map-label.district-b .label-text { background: rgba(94, 36, 38, 0.88); }
+/* 悬停时维持所属区域色调，避免底色瞬间跳回金色系 */
+.map-label.district-a:hover .label-text { background: rgba(36, 78, 116, 0.95); }
+.map-label.district-b:hover .label-text { background: rgba(122, 48, 50, 0.95); }
 .label-district { font-family: var(--font-en); font-size: 8px; letter-spacing: 0.1em; color: var(--accent-bright); opacity: 0.85; }
 
 .map-info-panel {
